@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import pprint
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -133,6 +134,8 @@ class AisbenchRunner:
         self.benchmark_name = str(aisbench_config.get("benchmark_name", "unknown"))
         self.benchmark_artifact_name = str(aisbench_config.get("benchmark_artifact_name", self.benchmark_name))
         self.dataset_conf = aisbench_config.get("dataset_conf")
+        self.dataset_subdir = aisbench_config.get("dataset_subdir")
+        self.accuracy_metric = aisbench_config.get("accuracy_metric")
         self.synthetic_config = aisbench_config.get("synthetic_config")
         if self._is_synthetic_dataset():
             if self.task_type != "performance":
@@ -204,7 +207,7 @@ class AisbenchRunner:
                 if self.verify_mode == "range":
                     self._accuracy_verify()
                 elif self.verify_mode == "ge":
-                    self._accuracy_verify_ge()
+                    self._accuracy_verify_ge(warn_on_improvement="baseline" in aisbench_config)
                 else:
                     raise ValueError(f"Invalid verify_mode: {self.verify_mode}. Expected 'ge' or 'range'.")
             if self.task_type == "performance":
@@ -315,6 +318,14 @@ class AisbenchRunner:
 
     def _init_dataset_conf(self):
         if self.task_type in ("accuracy", "spec_decode"):
+            if self.dataset_subdir is not None:
+                # Some snapshots contain the AISBench dataset directory one level below the repository root.
+                subdir = self.dataset_subdir
+                if not subdir or subdir == ".." or Path(subdir).name != subdir:
+                    raise ValueError(f"Expected one dataset subdirectory name, got {subdir!r}")
+                src = Path(self.dataset_path) / subdir
+                shutil.copytree(src, Path(DATASET_DIR) / subdir, dirs_exist_ok=True)
+                return
             dataset_name = os.path.basename(self.dataset_path)
             dataset_rename = self.DATASET_RENAME.get(dataset_name, dataset_name)
             dst_dir = os.path.join(DATASET_DIR, dataset_rename)
@@ -479,9 +490,12 @@ class AisbenchRunner:
     def _get_result_accuracy(self):
         acc_file = self._result_path(re.search(r"write csv to (.*)", self.result_line).group(1))
         df = pd.read_csv(acc_file)
-        self.result = float(df.iloc[0, -1])
-
-        if "longbenchv2" in str(self.dataset_conf):
+        if self.accuracy_metric is not None:
+            rows = df.loc[df["metric"] == self.accuracy_metric]
+            if len(rows) != 1:
+                raise ValueError(f"Expected one row for metric {self.accuracy_metric!r} in {acc_file}, got {len(rows)}")
+            self.result = float(rows.iloc[0, -1])
+        elif "longbenchv2" in str(self.dataset_conf):
             self.result = float(df["accuracy"].mean())
         else:
             self.result = float(df.iloc[0, -1])
@@ -521,7 +535,7 @@ class AisbenchRunner:
             f"which is not within {self.threshold} relative to baseline {self.baseline}."
         )
 
-    def _accuracy_verify_ge(self):
+    def _accuracy_verify_ge(self, *, warn_on_improvement: bool = True):
         self._get_result_accuracy()
         acc_value = self.result
         # threshold widens the lower bound only (baseline - threshold); the
@@ -534,7 +548,7 @@ class AisbenchRunner:
             f"The accuracy of {self.dataset_path} is {acc_value}, "
             f"which is not greater than or equal to the lower bound {lower_bound}."
         )
-        if self.threshold is not None and acc_value > self.baseline + self.threshold:
+        if warn_on_improvement and self.threshold is not None and acc_value > self.baseline + self.threshold:
             logging.warning(
                 "Accuracy of %s is %s, above baseline %s + threshold %s; consider re-baselining this case.",
                 self.dataset_path,

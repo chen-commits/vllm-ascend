@@ -733,6 +733,8 @@ Each key under `benchmarks` names one AISBench job. Common fields include:
 | --- | --- |
 | `case_type` | `accuracy` or `performance` |
 | `dataset_path` | Dataset repository or local path |
+| `dataset_subdir` | Optional directory directly inside the dataset snapshot to copy into AISBench for accuracy or speculative decoding |
+| `accuracy_metric` | Optional exact name in the AISBench CSV `metric` column. The accuracy job requires one matching row. |
 | `request_conf` | AISBench request configuration |
 | `dataset_conf` | AISBench dataset configuration |
 | `num_prompts` | Number of prompts for performance jobs |

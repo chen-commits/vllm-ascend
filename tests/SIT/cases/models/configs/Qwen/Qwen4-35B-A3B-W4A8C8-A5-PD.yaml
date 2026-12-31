@@ -313,3 +313,18 @@ test_cases:
         threshold: 5
         temperature: 1
         thinking: true
+
+      reset_before_ifeval:
+        <<: *reset_prefix_cache
+
+      # Measure the full split before setting a regression threshold.
+      acc-ifeval:
+        case_type: accuracy
+        dataset_path: budecosystem/IFEval
+        dataset_subdir: ifeval
+        request_conf: vllm_api_general_chat
+        dataset_conf: ifeval/ifeval_0_shot_gen_str
+        accuracy_metric: Prompt-level-strict-accuracy
+        max_out_len: 8192
+        batch_size: 32
+        temperature: 0
